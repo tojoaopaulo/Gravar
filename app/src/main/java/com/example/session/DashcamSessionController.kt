@@ -292,16 +292,27 @@ class DashcamSessionController private constructor(
             recorderEngine.stopPipelines()
         }
     }
+    
+private fun syncVoiceState() {
+    val serviceRunning = _serviceLifecycleOwner.value != null
+    // Re-checa a permissão na hora: resiliente à corrida entre
+    // onScreenResumed() e a concessão de permissão em runtime.
+    val hasPerms = permissionsGranted || hasCameraAndAudioPermissions()
+    val shouldListen = hasPerms && latestVoiceEnabled && (isScreenActive || serviceRunning)
 
-    private fun syncVoiceState() {
-        val serviceRunning = _serviceLifecycleOwner.value != null
-        val shouldListen = permissionsGranted && latestVoiceEnabled && (isScreenActive || serviceRunning)
-        if (shouldListen) {
-            voiceListener.start()
-        } else {
-            voiceListener.stop()
-        }
+    android.util.Log.d(
+        "VoiceDebug",
+        "syncVoiceState: perms=$permissionsGranted hasPerms=$hasPerms " +
+            "voice=$latestVoiceEnabled screen=$isScreenActive service=$serviceRunning " +
+            "-> listen=$shouldListen"
+    )
+
+    if (shouldListen) {
+        voiceListener.start()
+    } else {
+        voiceListener.stop()
     }
+}
 
     fun createEncoderSurfaceProvider(preset: VideoResolutionPreset): Preview.SurfaceProvider {
         return recorderEngine.createEncoderSurfaceProvider(preset) { activeSize ->
