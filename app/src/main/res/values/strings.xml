@@ -1,0 +1,67 @@
+<resources>
+    <string name="app_name">OK Câmera</string>
+
+    <!-- Permissões -->
+    <string name="permissions_title">Câmera &amp; Microfone</string>
+    <string name="permissions_subtitle">Para manter o buffer circular de 30 segundos e reconhecer os comandos de voz \"Gravar\" e \"Parar\", precisamos de acesso à câmera traseira e ao microfone.</string>
+    <string name="permissions_camera_title">Câmera Traseira</string>
+    <string name="permissions_camera_desc">Captura contínua em buffer circular de 30s na RAM.</string>
+    <string name="permissions_mic_title">Microfone</string>
+    <string name="permissions_mic_desc">Grava o áudio do vídeo e ouve comandos de voz offline.</string>
+    <string name="permissions_grant_button">Ativar Câmera e Voz</string>
+    <string name="permissions_open_settings">Abrir Configurações</string>
+    <string name="permissions_denied_hint">As permissões foram negadas. Libere Câmera e Microfone nas configurações do sistema para continuar.</string>
+
+    <!-- Status HUD -->
+    <string name="status_initializing">INICIANDO BUFFER</string>
+    <string name="status_buffering">BUFFER 30s</string>
+    <string name="status_recording">GRAVANDO</string>
+    <string name="status_saving">SALVANDO MP4</string>
+    <string name="status_error">ERRO DE MÍDIA</string>
+
+    <!-- Voz -->
+    <string name="voice_listening_start">Ouvindo • diga \"Gravar\"</string>
+    <string name="voice_listening_stop">Ouvindo • diga \"Parar\"</string>
+    <string name="voice_paused">Voz pausada</string>
+    <string name="voice_unavailable">Reconhecimento de voz indisponível no aparelho</string>
+    <string name="voice_last_heard">Ouviu: \"%1$s\"</string>
+
+    <!-- Controles -->
+    <string name="action_record">Gravar</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_clips">Clipes</string>
+    <string name="action_toggle_voice">Alternar comando de voz</string>
+    <string name="action_resolution">Resolução</string>
+    <string name="action_close">Fechar</string>
+    <string name="action_open_video">Abrir vídeo</string>
+    <string name="action_share_video">Compartilhar</string>
+
+    <!-- Galeria de Clipes -->
+    <string name="clips_sheet_title">Clipes Salvos</string>
+    <string name="clips_sheet_subtitle">Salvos na pasta Filmes/OkCamera da galeria pública</string>
+    <string name="clips_empty_title">Nenhum clipe salvo ainda</string>
+    <string name="clips_empty_desc">Diga \"Gravar\" ou toque no botão vermelho para consolidar os últimos 30 segundos e continuar gravando.</string>
+    <string name="save_success_banner">Clipe salvo na Galeria (%1$s)</string>
+    <string name="save_error_banner">Falha ao salvar o vídeo: %1$s</string>
+
+    <!-- Resoluções -->
+    <string name="res_auto_max">Máxima</string>
+    <string name="res_1080p">1080p</string>
+    <string name="res_720p">720p</string>
+    <string name="res_limit_banner">A câmera deste aparelho suporta no máximo %1$dp para gravação contínua.</string>
+
+    <!-- Segundo Plano / Tela Bloqueada -->
+    <string name="bg_mode_off">2º Plano</string>
+    <string name="bg_mode_on">2º Plano ON</string>
+    <string name="action_toggle_background">Alternar funcionamento com tela bloqueada</string>
+    <string name="bg_mode_enabled_banner">Modo tela bloqueada ativo. Toque em Desativar na notificação ou feche o app para parar.</string>
+    <string name="bg_mode_disabled_banner">Modo em segundo plano desativado.</string>
+    <string name="notif_channel_name">Gravação e escuta em segundo plano</string>
+    <string name="notif_channel_desc">Mantém o buffer de 30s e os comandos de voz ativos mesmo com a tela bloqueada.</string>
+    <string name="notif_title_buffering">OK Câmera • Ativo em 2º plano</string>
+    <string name="notif_title_recording">OK Câmera • Gravando vídeo</string>
+    <string name="notif_body_buffering">Buffer %1$ds ativo • Diga \"Gravar\"</string>
+    <string name="notif_body_recording">Gravando • Diga \"Parar\" ou toque abaixo</string>
+    <string name="notif_body_saving">Salvando clipe MP4 na Galeria…</string>
+    <string name="notif_action_disable">Desativar</string>
+</resources>

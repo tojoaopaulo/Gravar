@@ -1,0 +1,6 @@
+{
+  "name": "OK Câmera",
+  "description": "Câmera estilo dashcam com pré-gravação retroativa de 30 segundos em buffer circular e controle contínuo por comando de voz.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
