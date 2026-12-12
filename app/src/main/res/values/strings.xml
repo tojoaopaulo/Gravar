@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">OK Câmera</string>
+    <string name="app_name">OK Câmera 2</string>
 
     <!-- Permissões -->
     <string name="permissions_title">Câmera &amp; Microfone</string>
@@ -14,7 +14,7 @@
 
     <!-- Status HUD -->
     <string name="status_initializing">INICIANDO BUFFER</string>
-    <string name="status_buffering">BUFFER 30s</string>
+    <string name="status_buffering">BUFFER 40s</string>
     <string name="status_recording">GRAVANDO</string>
     <string name="status_saving">SALVANDO MP4</string>
     <string name="status_error">ERRO DE MÍDIA</string>

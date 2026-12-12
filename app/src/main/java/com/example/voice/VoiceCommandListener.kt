@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import android.widget.Toast
 import java.text.Normalizer
 
 enum class VoiceCommand {
@@ -23,12 +24,6 @@ data class VoiceStatus(
     val lastErrorMessage: String? = null
 )
 
-/**
- * Reconhecimento de voz contínuo usando `SpeechRecognizer` nativo do Android.
- *
- * Reinicia silenciosamente após `onResults` e `onError` para manter escuta contínua
- * enquanto a tela da câmera estiver ativa e o controle de voz estiver habilitado.
- */
 class VoiceCommandListener(
     private val context: Context,
     private val onCommandDetected: (VoiceCommand, String) -> Unit,
@@ -42,7 +37,6 @@ class VoiceCommandListener(
             val normalized = Normalizer.normalize(rawText.lowercase().trim(), Normalizer.Form.NFD)
                 .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
                 .replace(Regex("[^a-z0-9\\s]"), " ")
-
             val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
             if (tokens.isEmpty()) return null
 
@@ -59,20 +53,20 @@ class VoiceCommandListener(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var shouldRun = false
-    private var preferOffline = true
+    private var preferOffline = false
     private var consecutiveErrors = 0
     private var lastTriggeredCommand: VoiceCommand? = null
     private var lastTriggeredTimeMs = 0L
 
     private val restartRunnable = Runnable {
-        if (shouldRun) {
-            startListeningInternal()
-        }
+        if (shouldRun) startListeningInternal()
     }
 
     private var currentStatus = VoiceStatus(
         isAvailable = SpeechRecognizer.isRecognitionAvailable(context)
     )
+
+
 
     fun start() {
         mainHandler.post {
@@ -109,27 +103,23 @@ class VoiceCommandListener(
         }
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false) // Força online
+            
+            // 👇 DÁ 3 SEGUNDOS DE TEMPO PARA VOCÊ FALAR E MAIS TEMPO PARA PROCESSAR
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         }
+
 
         runCatching {
             speechRecognizer?.startListening(intent)
-            currentStatus = currentStatus.copy(
-                isAvailable = true,
-                isListening = true,
-                lastErrorMessage = null
-            )
+            currentStatus = currentStatus.copy(isAvailable = true, isListening = true, lastErrorMessage = null)
             onStatusChanged(currentStatus)
         }.onFailure { e ->
-            Log.w(TAG, "Falha ao iniciar SpeechRecognizer", e)
             scheduleRestart(delayMs = 700L, recreate = true)
         }
     }
@@ -137,9 +127,7 @@ class VoiceCommandListener(
     private fun scheduleRestart(delayMs: Long, recreate: Boolean = false) {
         if (!shouldRun) return
         mainHandler.removeCallbacks(restartRunnable)
-        if (recreate) {
-            destroyRecognizer()
-        }
+        if (recreate) destroyRecognizer()
         mainHandler.postDelayed(restartRunnable, delayMs)
     }
 
@@ -156,39 +144,51 @@ class VoiceCommandListener(
             onStatusChanged(currentStatus)
         }
 
-        override fun onBeginningOfSpeech() = Unit
+        override fun onBeginningOfSpeech() {
+        }
+        
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = Unit
+        
+        override fun onEndOfSpeech() {
+        }
 
         override fun onPartialResults(partialResults: Bundle?) {
             val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            val first = matches?.firstOrNull() ?: ""
+            if (first.isNotBlank()) {
+            }
             processMatches(matches)
         }
 
         override fun onResults(results: Bundle?) {
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            val first = matches?.firstOrNull() ?: "nada"
             processMatches(matches)
             scheduleRestart(delayMs = 150L, recreate = false)
         }
 
         override fun onError(error: Int) {
             consecutiveErrors++
+            val errorName = when (error) {
+                SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO (Mic Ocupado)"
+                SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT"
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "SEM PERMISSÃO"
+                SpeechRecognizer.ERROR_NETWORK -> "ERRO DE REDE"
+                SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY"
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "TIMEOUT"
+                else -> "ERRO $error"
+            }
+           
             val needsRecreate = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                 error == SpeechRecognizer.ERROR_CLIENT ||
                 error == SpeechRecognizer.ERROR_AUDIO
 
-            if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                error == SpeechRecognizer.ERROR_NETWORK ||
-                error == SpeechRecognizer.ERROR_SERVER
-            ) {
-                preferOffline = false
-            }
-
             val delayMs = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
-                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 180L
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 450L
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 2000L
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1000L
                 else -> (400L * consecutiveErrors.coerceAtMost(4))
             }
 

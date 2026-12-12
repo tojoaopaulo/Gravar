@@ -101,6 +101,7 @@ import com.example.ui.theme.VoiceCyan
 import com.example.ui.theme.WarningAmber
 import java.util.Locale
 
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashcamHudScreen(
@@ -517,6 +518,7 @@ fun DashcamHudScreen(
                 }
             }
         }
+
     }
 
     if (showClipsSheet) {

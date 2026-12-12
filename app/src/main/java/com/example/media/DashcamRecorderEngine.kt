@@ -75,7 +75,7 @@ class DashcamRecorderEngine(
         private const val AUDIO_SAMPLE_RATE = 44_100
         private const val AUDIO_SAMPLES_PER_FRAME = 1024
         private const val AUDIO_FRAME_DURATION_US = 23_220L
-        private const val AUDIO_BIT_RATE = 96_000
+        private const val AUDIO_BIT_RATE = 192_000
         private const val BUFFER_TARGET_SEC = 30f
         private const val CODEC_DEQUEUE_TIMEOUT_US = 20_000L
         private const val MAX_LIVE_BUFFER_BYTES = 100L * 1024L * 1024L
@@ -391,8 +391,6 @@ class DashcamRecorderEngine(
             encoderInputSurface = surface
             pipelineRunning.set(true)
 
-            startAudioPipelineLocked()
-
             videoDrainThread = Thread({ drainVideoEncoderLoop(vCodec) }, "OkCamVideoDrain").apply {
                 start()
             }
@@ -410,7 +408,7 @@ class DashcamRecorderEngine(
         }
     }
 
-    @SuppressLint("MissingPermission")
+       @SuppressLint("MissingPermission")
     private fun startAudioPipelineLocked() {
         val hasMicPerm = ContextCompat.checkSelfPermission(
             context,
@@ -449,11 +447,11 @@ class DashcamRecorderEngine(
 
         val recorder = runCatching {
             AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.MIC, // Mantive a sua alteração aqui
                 AUDIO_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
+                minBuf * 4
             ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         }.getOrNull()
 
@@ -568,12 +566,14 @@ class DashcamRecorderEngine(
         var emptyReads = 0
 
         var audioOriginPtsUs = monotonicPtsUs()
-        var framesQueued = 0L
+        var totalSamplesRead = 0L
+        var firstFrame = true
 
         while (pipelineRunning.get()) {
             val need = frameBytes - accFilled
             val readBytes = try {
-                recorder.read(pcmChunk, 0, need, AudioRecord.READ_NON_BLOCKING)
+                // 👇 MUDANÇA 1: READ_BLOCKING não perde amostras
+                recorder.read(pcmChunk, 0, need, AudioRecord.READ_BLOCKING) 
             } catch (_: Throwable) {
                 -1
             }
@@ -581,10 +581,10 @@ class DashcamRecorderEngine(
             if (!pipelineRunning.get()) break
 
             if (readBytes > 0) {
-                if (!hasCapturedRealAudio) {
-                    hasCapturedRealAudio = true
+                if (firstFrame) {
+                    firstFrame = false
                     audioOriginPtsUs = monotonicPtsUs()
-                    framesQueued = 0L
+                    hasCapturedRealAudio = true
                 }
                 emptyReads = 0
                 if (!_telemetry.value.audioActive) {
@@ -593,11 +593,6 @@ class DashcamRecorderEngine(
                 System.arraycopy(pcmChunk, 0, accumulator, accFilled, readBytes)
                 accFilled += readBytes
                 if (accFilled < frameBytes) {
-                    try {
-                        Thread.sleep(5L)
-                    } catch (_: InterruptedException) {
-                        break
-                    }
                     continue
                 }
                 accFilled = 0
@@ -611,13 +606,10 @@ class DashcamRecorderEngine(
                 } catch (_: InterruptedException) {
                     break
                 }
-                // Se o microfone ainda não entregou áudio real (ex.: SpeechRecognizer exclusivo no emulador),
-                // evita criar trilha de áudio sintética vazia que pode falhar no muxer.
                 if (!hasCapturedRealAudio) {
                     accFilled = 0
                     continue
                 }
-                // Completa breve lacuna com silêncio para manter continuidade da trilha já iniciada
                 java.util.Arrays.fill(accumulator, accFilled, frameBytes, 0.toByte())
                 accFilled = 0
             }
@@ -637,15 +629,11 @@ class DashcamRecorderEngine(
                         inBuf.clear()
                         val copyLen = frameBytes.coerceAtMost(inBuf.remaining())
                         inBuf.put(accumulator, 0, copyLen)
-                        val nowUs = monotonicPtsUs()
-                        var samplePtsUs = audioOriginPtsUs +
-                            (framesQueued * 1_000_000L * AUDIO_SAMPLES_PER_FRAME) / AUDIO_SAMPLE_RATE
-                        if (nowUs - samplePtsUs > 120_000L) {
-                            audioOriginPtsUs = nowUs
-                            framesQueued = 0L
-                            samplePtsUs = nowUs
-                        }
-                        framesQueued++
+                        
+                        // 👇 MUDANÇA 2: Timestamp matemático perfeito (sem saltos)
+                        val samplePtsUs = audioOriginPtsUs + (totalSamplesRead * 1_000_000L) / AUDIO_SAMPLE_RATE
+                        totalSamplesRead += (copyLen / 2).toLong()
+                        
                         codec.queueInputBuffer(inIdx, 0, copyLen, samplePtsUs, 0)
                     }
                 } catch (_: Throwable) {
@@ -718,6 +706,8 @@ class DashcamRecorderEngine(
                 return false
             }
 
+startAudioPipelineLocked()
+
             val snapshot = circularBuffer.snapshot()
             val channel = Channel<EncodedPacket>(Channel.UNLIMITED)
             activeSnapshot = snapshot
@@ -753,8 +743,20 @@ class DashcamRecorderEngine(
         val jobToAwait: Job?
         val snapshot: BufferSnapshot?
         synchronized(recordingLock) {
+
+
             if (currentState != RecorderState.RECORDING) return false
             currentState = RecorderState.SAVING
+
+
+            // 👇 DESLIGA O ÁUDIO DO VÍDEO AQUI PARA DEVOLVER O MICROFONE
+            runCatching { audioRecord?.stop() }
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            runCatching { audioCodec?.stop() }
+            runCatching { audioCodec?.release() }
+            audioCodec = null
+
             _telemetry.update { it.copy(state = RecorderState.SAVING) }
 
             liveChannel?.close()
@@ -934,6 +936,68 @@ class DashcamRecorderEngine(
         audioDrainThread = null
     }
 
+    fun pauseAudioCapture() {
+        synchronized(pipelineLock) {
+            if (audioRecord == null && audioCodec == null) return // Já está pausado
+            
+            // Para a thread de captura e libera o microfone
+            runCatching { audioRecord?.stop() }
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            
+            runCatching { audioCodec?.stop() }
+            runCatching { audioCodec?.release() }
+            audioCodec = null
+            
+            _telemetry.update { it.copy(audioActive = false) }
+            Log.d(TAG, "Áudio pausado para liberar o microfone ao SpeechRecognizer")
+        }
+    }
+
+    fun resumeAudioCapture() {
+        synchronized(pipelineLock) {
+            if (!pipelineRunning.get()) return
+            if (audioRecord != null) return // Já está rodando
+            
+            // Re-inicia o pipeline de áudio
+            startAudioPipelineLocked()
+            Log.d(TAG, "Áudio retomado no gravador")
+        }
+    }
+
+        @Volatile
+    private var isAudioPausedForVoice = false
+
+    fun pauseAudioForVoice() {
+        synchronized(pipelineLock) {
+            if (isAudioPausedForVoice) return
+            isAudioPausedForVoice = true
+            
+            runCatching { audioRecord?.stop() }
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            
+            runCatching { audioCodec?.stop() }
+            runCatching { audioCodec?.release() }
+            audioCodec = null
+            
+            _telemetry.update { it.copy(audioActive = false) }
+            android.util.Log.d(TAG, "Áudio pausado para o SpeechRecognizer usar o microfone")
+        }
+    }
+
+    fun resumeAudioAfterVoice() {
+        synchronized(pipelineLock) {
+            if (!isAudioPausedForVoice) return
+            isAudioPausedForVoice = false
+            
+            if (pipelineRunning.get()) {
+                startAudioPipelineLocked()
+                android.util.Log.d(TAG, "Áudio retomado após o comando de voz")
+            }
+        }
+    }
+
     fun release() {
         stopPipelines()
         surfaceExecutor.shutdownNow()
@@ -1042,7 +1106,8 @@ private object Mp4MuxerSession {
                 } else {
                     val pkt = audioPackets[ai++]
                     val rel = (pkt.ptsUs - basePtsUs).coerceAtLeast(0L)
-                    val outPts = if (lastAudioOutPtsUs < 0L) rel else max(rel, lastAudioOutPtsUs + 23_220L)
+                    val outPts = if (lastAudioOutPtsUs < 0L) rel else max(rel, lastAudioOutPtsUs + 1L)
+
                     lastAudioOutPtsUs = outPts
                     writeSample(audioTrackIndex, pkt.data, outPts, 0)
                 }

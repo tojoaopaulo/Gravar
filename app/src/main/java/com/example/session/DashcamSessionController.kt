@@ -143,6 +143,15 @@ class DashcamSessionController private constructor(
 
     init {
         refreshSavedClips()
+
+        // 👇 ADICIONE ESTE BLOCO
+        scope.launch {
+            recorderEngine.telemetry.collect {
+                syncVoiceState()
+            }
+        }
+        // 👆 FIM DO BLOCO
+        
         scope.launch {
             preferences.voiceEnabled.collect { enabled ->
                 latestVoiceEnabled = enabled
@@ -292,27 +301,27 @@ class DashcamSessionController private constructor(
             recorderEngine.stopPipelines()
         }
     }
-    
-private fun syncVoiceState() {
-    val serviceRunning = _serviceLifecycleOwner.value != null
-    // Re-checa a permissão na hora: resiliente à corrida entre
-    // onScreenResumed() e a concessão de permissão em runtime.
-    val hasPerms = permissionsGranted || hasCameraAndAudioPermissions()
-    val shouldListen = hasPerms && latestVoiceEnabled && (isScreenActive || serviceRunning)
+        
+            private var isVoiceActive = false // 👈 TRAVA PARA NÃO FICAR LIGANDO E DESLIGANDO
 
-    android.util.Log.d(
-        "VoiceDebug",
-        "syncVoiceState: perms=$permissionsGranted hasPerms=$hasPerms " +
-            "voice=$latestVoiceEnabled screen=$isScreenActive service=$serviceRunning " +
-            "-> listen=$shouldListen"
-    )
+        private fun syncVoiceState() {
+        val serviceRunning = _serviceLifecycleOwner.value != null
+        val hasPerms = permissionsGranted || hasCameraAndAudioPermissions()
+        
+        // 👇 VERIFICA SE ESTÁ GRAVANDO
+        val isRecording = recorderEngine.telemetry.value.state == RecorderState.RECORDING
+        
+        // Só escuta se tiver permissão, voz ligada, NÃO estiver gravando, e tela ativa
+        val shouldListen = hasPerms && latestVoiceEnabled && !isRecording && (isScreenActive || serviceRunning)
 
-    if (shouldListen) {
-        voiceListener.start()
-    } else {
-        voiceListener.stop()
+        if (shouldListen && !isVoiceActive) {
+            isVoiceActive = true
+            voiceListener.start()
+        } else if (!shouldListen && isVoiceActive) {
+            isVoiceActive = false
+            voiceListener.stop()
+        }
     }
-}
 
     fun createEncoderSurfaceProvider(preset: VideoResolutionPreset): Preview.SurfaceProvider {
         return recorderEngine.createEncoderSurfaceProvider(preset) { activeSize ->
@@ -352,7 +361,7 @@ private fun syncVoiceState() {
         }
     }
 
-    fun onStopRecordingClicked() {
+        fun onStopRecordingClicked() {
         if (recorderEngine.telemetry.value.state == RecorderState.RECORDING) {
             recorderEngine.stopAndSaveRecording { result ->
                 result.onSuccess { clip ->
@@ -370,11 +379,15 @@ private fun syncVoiceState() {
                         isError = true
                     )
                 }
+                
+                // 👇 AQUI: Salva o vídeo, pausa o áudio e DEVOLVE O MICROFONE PARA O GOOGLE
+                recorderEngine.pauseAudioForVoice()
+                syncVoiceState()
             }
         }
     }
 
-    private fun handleVoiceCommand(command: VoiceCommand) {
+        private fun handleVoiceCommand(command: VoiceCommand) {
         when (command) {
             VoiceCommand.START_RECORDING -> onStartRecordingClicked()
             VoiceCommand.STOP_RECORDING -> onStopRecordingClicked()
